@@ -8,14 +8,18 @@ copy-pasting connectivity files into every project.
 
 ## Features
 
-- **Single `ConnectivityStatus` stream** — `wifi` (Wi-Fi / Ethernet / VPN),
-  `cellular` (mobile data), or `offline`; only actual changes are emitted.
+- **Single `ConnectivityStatus` stream** — `wifi` (Wi-Fi / Ethernet / VPN /
+  other), `cellular` (mobile data / satellite, including a VPN over them), or
+  `offline`; only actual changes are emitted.
 - **Disconnect debouncing** — transient network flaps are ignored for a
   configurable duration (default 3s).
 - **Optional reachability probing** — `connectivity_plus` only reports the
   network *interface*; a device behind a captive portal still shows as
   "connected". When enabled, the service verifies real internet access with a
-  direct TCP probe before reporting an online state.
+  direct TCP probe. Several targets are tried and `offline` needs consecutive
+  failures, so one blocked host or one dropped probe is not an outage.
+- **Rechecks on resume** — probing pauses in the background and the status is
+  refreshed as soon as the app returns to the foreground.
 - **Offline task queue** — enqueue anything that needs the internet (sending a
   note, syncing, …). Tasks persist across app restarts and execute
   automatically in strict FIFO order once connectivity returns — retries,
@@ -35,10 +39,29 @@ dependencies:
   connectivity_kit:
     git:
       url: https://github.com/alheekmahlib/connectivity_kit.git
-      ref: v0.2.0
+      ref: v0.5.0
 ```
 
-To upgrade, bump the `ref` to a newer tag (or use `flutter pub upgrade --force-git`).
+To upgrade, bump the `ref` to a newer tag and run `flutter pub get`.
+
+### Platform permissions
+
+With `enableReachability: true` the app itself opens sockets. Without these
+permissions every probe fails and the status is always `offline`:
+
+- **Android** — Flutter adds `INTERNET` to debug and profile builds only. Add it
+  to `android/app/src/main/AndroidManifest.xml` for release builds:
+
+  ```xml
+  <uses-permission android:name="android.permission.INTERNET"/>
+  ```
+
+- **macOS (sandboxed)** — add this to both `.entitlements` files:
+
+  ```xml
+  <key>com.apple.security.network.client</key>
+  <true/>
+  ```
 
 ## Usage: connection monitoring
 
@@ -66,8 +89,8 @@ Obx(() {
 
 // Or match on the exact status:
 switch (controller.connectionStatus.value) {
-  case ConnectivityStatus.wifi: // Wi-Fi / Ethernet / VPN
-  case ConnectivityStatus.cellular: // mobile data
+  case ConnectivityStatus.wifi: // Wi-Fi / Ethernet / VPN / other
+  case ConnectivityStatus.cellular: // mobile data / satellite
   case ConnectivityStatus.offline:
 }
 ```
@@ -86,6 +109,13 @@ subscription (a seed), then only actual changes — so consumers created after
 `init()` (e.g. providers built with the first UI frame) never miss the
 initial status.
 
+Check on demand, e.g. from a "Retry" button or before opening a screen that
+needs the internet:
+
+```dart
+final online = await service.checkNow(); // or ConnectionController.checkNow()
+```
+
 ### Connection options
 
 All options have sensible defaults and live in `ConnectionOptions`:
@@ -95,11 +125,19 @@ All options have sensible defaults and live in `ConnectionOptions`:
 | `disconnectDebounce` | `3s` | How long a disconnect must persist before `offline` is emitted. |
 | `enableReachability` | `false` | Verify real internet access (TCP probe) before reporting online. |
 | `reachabilityTimeout` | `5s` | Timeout for the reachability probe. |
-| `probeHost` / `probePort` | `1.1.1.1` / `53` | Probe target (direct TCP, no HTTP overhead). |
-| `recheckInterval` | `30s` | With reachability on, re-probe periodically so a transient probe failure doesn't stick as `offline`. `Duration.zero` disables. |
+| `probeHost` / `probePort` | `1.1.1.1` / `53` | First probe target (direct TCP, no HTTP overhead). |
+| `fallbackProbeTargets` | Cloudflare and Google, ports 53 and 443 | Tried when the first target fails or is slow; one success is enough. The defaults apply only to the default `probeHost`/`probePort` — a custom host is probed alone unless you pass a list. |
+| `offlineConfirmations` | `2` | Consecutive failed probes before `offline` is reported. |
+| `failureRetryInterval` | `3s` | Delay before re-probing after a failure; doubles up to `recheckInterval` once offline. |
+| `recheckInterval` | `30s` | Periodic re-probe while online, and the cap for retries while offline. `Duration.zero` disables both. |
 
 Notes:
 
+- With reachability on, the first status after `init()` is the optimistic
+  interface status; a real outage is reported after the confirmations plus
+  `disconnectDebounce`.
+- Passing a `reachabilityProbe` turns reachability on, whatever
+  `enableReachability` says.
 - With `enableReachability: true` on the **web**, the probe is a no-op and the
   interface status is trusted (direct sockets are unavailable in browsers).
 - Showing user-facing messages (snackbars, banners) is intentionally left to
@@ -132,9 +170,25 @@ offline it waits:
 await queue.enqueue(
   type: 'send_note',
   payload: {'title': '…', 'body': '…'},
-  groupId: 'note_42', // optional: replaces an older pending task with the
-                      // same key (latest-wins)
+  groupId: 'note_42', // optional: replaces an older pending or failed task
+                      // with the same key (latest-wins)
 );
+```
+
+The payload must be JSON-encodable: `enqueue` throws an `ArgumentError` for
+values such as `DateTime`, and stores a copy as JSON would return it.
+
+### Duplicate delivery
+
+Delivery is **at least once**: if the app is killed after the server accepted a
+task but before the queue recorded it, the task runs again. When a duplicate is
+harmful, register with `registerTaskHandler` and send `task.id` as an
+idempotency key — it stays the same across retries and restarts:
+
+```dart
+queue.registerTaskHandler('send_note', (task) async {
+  await api.post('/notes', body: task.payload, idempotencyKey: task.id);
+});
 ```
 
 Observe progress in the UI:
@@ -181,12 +235,21 @@ Defaults live in `TaskQueueOptions`:
 | `retryDelayFactor` | `2` | Backoff multiplier between retries. |
 | `maxRetryDelay` | `60s` | Backoff cap. |
 | `taskTimeout` | `30s` | Per-execution timeout (counts as a failed attempt) — keeps a hung task from blocking the serial queue. |
+| `isNetworkError` | — | Classify your own errors as network failures, e.g. Dio's `connectionError`. |
 
 Behavior notes:
 
 - Execution is **strictly serial FIFO**; a task that failed with attempts left
   keeps its position but is skipped until its retry time, so it never blocks
   the tasks behind it.
+- **Losing the network does not use up attempts.** After a failure the queue asks
+  `ConnectionService.checkNow()`; if there is no connection the task waits for
+  it to return, however long that takes. This is most accurate with
+  `enableReachability: true`. A handler can also throw `TaskOfflineException`.
+- Dart cannot cancel a running handler, so one that passes `taskTimeout` keeps
+  running. Its task (and any task with the same `groupId`) is not started again
+  until it finishes or twice the timeout passes; a late success counts as
+  success. Set a shorter timeout on the request itself.
 - An unregistered task type is treated as a retryable failure — registering
   handlers slightly after `init()` is safe within the attempt budget.
 - On **web**, persistence uses `get_storage` (localStorage); very large
@@ -197,6 +260,8 @@ Behavior notes:
 The default `GetStorageQueueStore` persists the queue as versioned JSON
 under a single key inside a dedicated `get_storage` container
 (`connectivity_kit`), isolated from the host app's own GetStorage container.
+On Windows, Linux and non-sandboxed macOS the file lives in the app's support
+directory; elsewhere it uses the `get_storage` default.
 It is **not encrypted** on most platforms — for sensitive
 payloads, implement `QueueStore` yourself (wrapping e.g.
 `flutter_secure_storage` or an encrypted database) and inject it:
@@ -222,7 +287,7 @@ final service = ConnectionService(
 
 final queue = TaskQueueService(
   connectionService: service,
-  store: FakeQueueStore(),                      // implements QueueStore
+  store: MemoryQueueStore(),                    // or your own QueueStore
 );
 ```
 

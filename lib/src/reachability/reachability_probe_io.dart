@@ -1,33 +1,57 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'reachability_probe.dart';
 
 /// فحص الوصول عبر محاولة اتصال TCP مباشرة — أسرع وأخف من طلب HTTP
 /// ولا يتأثر بذاكرة DNS المؤقتة.
+///
+/// يكفي نجاح هدف واحد: يُجرَّب الأول وحده، فإن فشل أو تأخر جُرِّبت البقية
+/// معًا. شبكات كثيرة تحجب مضيفًا أو منفذًا بعينه والإنترنت فيها سليم.
 class SocketReachabilityProbe implements ReachabilityProbe {
-  SocketReachabilityProbe({
-    required this.host,
-    required this.port,
-    required this.timeout,
-  });
+  SocketReachabilityProbe({required this.targets, required this.timeout})
+      : assert(targets.isNotEmpty, 'يلزم هدف فحص واحد على الأقل');
 
-  final String host;
-  final int port;
+  final List<ProbeTarget> targets;
+
+  /// مهلة محاولة الاتصال بكل هدف.
   final Duration timeout;
 
   @override
-  Future<bool> isReachable() async {
-    Socket? socket;
+  Future<bool> isReachable() {
+    final result = Completer<bool>();
+    var remaining = targets.length;
+    var fallbacksStarted = false;
+
+    Future<void> attempt(ProbeTarget target) async {
+      final connected = await _canConnect(target);
+      remaining--;
+      if (result.isCompleted) return;
+      if (connected || remaining == 0) result.complete(connected);
+    }
+
+    void startFallbacks() {
+      if (fallbacksStarted || result.isCompleted) return;
+      fallbacksStarted = true;
+      targets.skip(1).forEach(attempt);
+    }
+
+    final headStart = Timer(timeout ~/ 5, startFallbacks);
+    attempt(targets.first).then((_) => startFallbacks());
+    return result.future.whenComplete(headStart.cancel);
+  }
+
+  Future<bool> _canConnect(ProbeTarget target) async {
     try {
-      socket = await Socket.connect(host, port, timeout: timeout);
+      final socket = await Socket.connect(
+        target.host,
+        target.port,
+        timeout: timeout,
+      );
+      socket.destroy();
       return true;
-    } on SocketException {
+    } on Object {
       return false;
-    } on Exception {
-      // أي خطأ آخر (مهلة مثلًا) يُعامل كعدم وصول
-      return false;
-    } finally {
-      socket?.destroy();
     }
   }
 }

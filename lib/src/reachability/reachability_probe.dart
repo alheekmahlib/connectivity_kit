@@ -8,3 +8,11 @@ abstract interface class ReachabilityProbe {
   /// ولا يرمي استثناءً.
   Future<bool> isReachable();
 }
+
+/// هدف فحص وصول واحد: مضيف ومنفذ يُجرَّب فتح اتصال TCP معهما.
+class ProbeTarget {
+  const ProbeTarget(this.host, this.port);
+
+  final String host;
+  final int port;
+}

@@ -152,6 +152,7 @@ void main() {
         reachabilityProbe: probe,
         options: const ConnectionOptions(
           enableReachability: true,
+          offlineConfirmations: 1,
           disconnectDebounce: Duration.zero,
         ),
       );
@@ -189,6 +190,7 @@ void main() {
         reachabilityProbe: probe,
         options: const ConnectionOptions(
           enableReachability: true,
+          offlineConfirmations: 1,
           disconnectDebounce: Duration(milliseconds: 40),
         ),
       );
@@ -252,6 +254,7 @@ void main() {
         reachabilityProbe: probe,
         options: const ConnectionOptions(
           enableReachability: true,
+          offlineConfirmations: 1,
           disconnectDebounce: Duration(milliseconds: 40),
           recheckInterval: Duration(milliseconds: 80),
         ),
@@ -280,6 +283,7 @@ void main() {
         reachabilityProbe: probe,
         options: const ConnectionOptions(
           enableReachability: true,
+          offlineConfirmations: 1,
           disconnectDebounce: Duration(milliseconds: 40),
           recheckInterval: Duration.zero,
         ),

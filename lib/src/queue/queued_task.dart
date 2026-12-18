@@ -32,30 +32,34 @@ class QueuedTask {
 
   /// يُنشئ مهمة من تمثيل JSON المخزَّن على القرص؛ الحقول الغائبة أو
   /// التالفة تُستبدل بقيم افتراضية بدل الرمي.
-  factory QueuedTask.fromJson(Map<String, dynamic> json) => QueuedTask(
-        id: json['id'] as String? ?? '',
-        type: json['type'] as String? ?? '',
-        payload: (json['payload'] as Map<String, dynamic>?) ?? const {},
-        groupId: json['groupId'] as String?,
-        attempts: (json['attempts'] as num?)?.toInt() ?? 0,
-        maxAttempts: (json['maxAttempts'] as num?)?.toInt() ?? 1,
-        nextAttemptAt: json['nextAttemptAt'] == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(
-                (json['nextAttemptAt'] as num).toInt(),
-              ),
-        lastError: json['lastError'] as String?,
-        createdAt: json['createdAt'] == null
-            ? DateTime.fromMillisecondsSinceEpoch(0)
-            : DateTime.fromMillisecondsSinceEpoch(
-                (json['createdAt'] as num).toInt(),
-              ),
-        status: json['status'] == TaskStatus.failed.name
-            ? TaskStatus.failed
-            : TaskStatus.pending,
-      );
+  factory QueuedTask.fromJson(Map<String, dynamic> json) {
+    final payload = json['payload'];
+    return QueuedTask(
+      id: _stringOrNull(json['id']) ?? '',
+      type: _stringOrNull(json['type']) ?? '',
+      payload: payload is Map<String, dynamic> ? payload : const {},
+      groupId: _stringOrNull(json['groupId']),
+      attempts: _intOrNull(json['attempts']) ?? 0,
+      maxAttempts: _intOrNull(json['maxAttempts']) ?? 1,
+      nextAttemptAt: _dateOrNull(json['nextAttemptAt']),
+      lastError: _stringOrNull(json['lastError']),
+      createdAt: _dateOrNull(json['createdAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      status: json['status'] == TaskStatus.failed.name
+          ? TaskStatus.failed
+          : TaskStatus.pending,
+    );
+  }
 
-  /// معرّف فريد للمهمة داخل هذا الجهاز.
+  static String? _stringOrNull(Object? value) => value is String ? value : null;
+
+  static int? _intOrNull(Object? value) => value is num ? value.toInt() : null;
+
+  static DateTime? _dateOrNull(Object? value) =>
+      value is num ? DateTime.fromMillisecondsSinceEpoch(value.toInt()) : null;
+
+  /// معرّف فريد للمهمة داخل هذا الجهاز، ثابت عبر كل محاولاتها؛ يصلح مفتاحًا
+  /// لمنع التكرار في الخادم.
   final String id;
 
   /// نوع المهمة؛ يجب أن يطابق اسم معالج مسجَّل (مثل `send_note`).
@@ -64,7 +68,8 @@ class QueuedTask {
   /// بيانات المهمة؛ يجب أن تكون قابلة للتسلسل إلى JSON (مسؤولية التطبيق).
   final Map<String, dynamic> payload;
 
-  /// مفتاح دمج اختياري: مهمة جديدة بنفس المفتاح تحلّ محلّ المعلّقة الأقدم.
+  /// مفتاح دمج اختياري: مهمة جديدة بنفس المفتاح تحلّ محلّ الأقدم، معلّقة
+  /// كانت أو فاشلة.
   final String? groupId;
 
   /// عدد المحاولات المنفَّذة حتى الآن.

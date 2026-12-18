@@ -27,15 +27,35 @@ void main() {
       );
     });
 
-    test('none والقائمة الفارغة وbluetooth حالة offline', () {
+    test('none والقائمة الفارغة حالة offline', () {
       expect(
         resolveConnectivityStatus([ConnectivityResult.none]),
         ConnectivityStatus.offline,
       );
       expect(resolveConnectivityStatus([]), ConnectivityStatus.offline);
+    });
+
+    test('VPN فوق الجوال يبقى cellular كي يعمل تحذير البيانات', () {
+      for (final vpn in [ConnectivityResult.vpn, ConnectivityResult.other]) {
+        expect(
+          resolveConnectivityStatus([ConnectivityResult.mobile, vpn]),
+          ConnectivityStatus.cellular,
+        );
+      }
+    });
+
+    test('other وbluetooth وsatellite اتصال لا انقطاع', () {
+      expect(
+        resolveConnectivityStatus([ConnectivityResult.other]),
+        ConnectivityStatus.wifi,
+      );
       expect(
         resolveConnectivityStatus([ConnectivityResult.bluetooth]),
-        ConnectivityStatus.offline,
+        ConnectivityStatus.wifi,
+      );
+      expect(
+        resolveConnectivityStatus([ConnectivityResult.satellite]),
+        ConnectivityStatus.cellular,
       );
     });
   });

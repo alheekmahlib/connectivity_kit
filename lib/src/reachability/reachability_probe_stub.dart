@@ -4,8 +4,7 @@ import 'reachability_probe.dart';
 /// الأخرى، وتُعتمد حالة واجهة الشبكة كما هي.
 class SocketReachabilityProbe implements ReachabilityProbe {
   SocketReachabilityProbe({
-    required String host,
-    required int port,
+    required List<ProbeTarget> targets,
     required Duration timeout,
   });
 

@@ -1,3 +1,56 @@
+## 0.5.0
+
+Fix: the app no longer reports "no internet" while the internet is working, and
+the offline queue no longer loses, duplicates or gives up on tasks.
+
+Connection:
+
+- `offline` now needs `offlineConfirmations` (default `2`) consecutive failed
+  probes, retried after `failureRetryInterval` (default `3s`). Previously one
+  failed probe showed `offline` for up to `recheckInterval`.
+- The probe falls back to other hosts and ports (`fallbackProbeTargets`), so a
+  network that blocks `1.1.1.1:53` is no longer "offline". A custom `probeHost`
+  is still probed alone by default.
+- The status is rechecked when the app resumes, and probing pauses in the
+  background. New `checkNow()` on the service and the controller.
+- An interface loss during a running probe is no longer overridden by that
+  probe's stale success; a probe slower than `recheckInterval` no longer
+  cancels itself forever.
+- `init()` no longer throws when the platform check fails (it retries), and
+  repeated calls await the same initialization.
+- `other`, `bluetooth` and `satellite` interfaces count as connected; a VPN over
+  mobile data is `cellular`, not `wifi`.
+- `connectionStream` seeds every listener and no longer duplicates events after
+  a quick re-subscription.
+- Passing a `reachabilityProbe` now enables it without `enableReachability`.
+
+Queue:
+
+- Network failures do not use up attempts (`isNetworkFailure` on
+  `QueueTaskRetrying`, `TaskOfflineException`,
+  `TaskQueueOptions.isNetworkError`).
+- A handler that outlives `taskTimeout` is not run a second time alongside
+  itself, and its late success counts. New `registerTaskHandler` passes the
+  whole task, so `task.id` can be an idempotency key.
+- Stored tasks survive `dispose()` before `init()`, `enqueue()` during `init()`,
+  a failed load, and a single corrupt record.
+- `GetStorageQueueStore.save` completes after the disk write and reports its
+  errors; saves never overlap.
+- `TaskQueueController` follows the start of draining and manual removals (new
+  `TaskQueueService.changes` stream).
+
+Behavior changes to check when upgrading:
+
+- `enqueue` throws `ArgumentError` for payloads JSON cannot encode, and handlers
+  receive the decoded copy: a `List<String>` arrives as `List<dynamic>`, as it
+  already did after a restart.
+- A new task with a `groupId` also replaces a **failed** task of that group, and
+  `retryTask` drops a failed task superseded by a newer pending one.
+- On Windows, Linux and non-sandboxed macOS the queue file moved from the shared
+  Documents folder to the app's support directory. An existing file is copied
+  once and left in place.
+- New direct dependency: `path_provider` (already used by `get_storage`).
+
 ## 0.4.1
 
 Fix: `init()` no longer blocks on the initial reachability probe.

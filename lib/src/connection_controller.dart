@@ -47,6 +47,10 @@ class ConnectionController extends GetxController {
   /// هل الاتصال عبر بيانات الجوال؟
   bool get isCellular => connectionStatus.value.isCellular;
 
+  /// فحص فوري للاتصال (انظر [ConnectionService.checkNow]) — مناسب لزر
+  /// «إعادة المحاولة» أو لفتح شاشة تحتاج الإنترنت.
+  Future<bool> checkNow() => _connectivityService.checkNow();
+
   @override
   void onInit() {
     super.onInit();

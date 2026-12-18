@@ -10,6 +10,9 @@ class FakeConnectivitySource implements ConnectivitySource {
 
   List<ConnectivityResult> current = const [ConnectivityResult.wifi];
 
+  /// عند true يرمي checkConnectivity كفشل قناة المنصة.
+  bool failOnCheck = false;
+
   /// تأخير checkConnectivity لمحاكاة السباق مع أحداث الـ stream.
   Duration checkDelay = Duration.zero;
 
@@ -22,8 +25,11 @@ class FakeConnectivitySource implements ConnectivitySource {
     if (checkDelay > Duration.zero) {
       await Future<void>.delayed(checkDelay);
     }
+    if (failOnCheck) throw Exception('fake platform failure');
     return current;
   }
+
+  void emitError(Object error) => _controller.addError(error);
 
   void emit(List<ConnectivityResult> results) {
     current = results;
@@ -51,9 +57,17 @@ class FakeReachabilityProbe implements ReachabilityProbe {
   }
 }
 
-/// مخزن طابور في الذاكرة مع خيار محاكاة فشل الحفظ.
+/// مخزن طابور في الذاكرة مع خيار محاكاة فشل الحفظ والتحميل وبطئهما.
 class FakeQueueStore implements QueueStore {
   FakeQueueStore({this.failOnSave = false});
+
+  /// عند true يرمي load استثناءً كقراءة متعذّرة مؤقتًا.
+  bool failOnLoad = false;
+
+  Duration loadDelay = Duration.zero;
+
+  /// تأخير كل حفظ حسب ترتيبه (من 0)؛ لمحاكاة حفظ أول أبطأ من تاليه.
+  Duration Function(int index)? saveDelay;
 
   /// عند true يرمي save استثناءً لمحاكاة خلل التخزين.
   bool failOnSave;
@@ -64,11 +78,17 @@ class FakeQueueStore implements QueueStore {
   int saveCount = 0;
 
   @override
-  Future<List<QueuedTask>> load() async => List.of(saved);
+  Future<List<QueuedTask>> load() async {
+    if (loadDelay > Duration.zero) await Future<void>.delayed(loadDelay);
+    if (failOnLoad) throw Exception('fake load failure');
+    return List.of(saved);
+  }
 
   @override
   Future<void> save(List<QueuedTask> tasks) async {
+    final delay = saveDelay?.call(saveCount);
     saveCount++;
+    if (delay != null) await Future<void>.delayed(delay);
     if (failOnSave) throw Exception('fake store failure');
     saved = List.of(tasks);
   }

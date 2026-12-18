@@ -85,6 +85,23 @@ void main() {
     expect(restored.createdAt.millisecondsSinceEpoch, 0);
   });
 
+  test('fromJson لا يرمي مع حقول من نوع خاطئ', () {
+    final restored = QueuedTask.fromJson({
+      'id': 5,
+      'type': 'x',
+      'payload': 'نص',
+      'groupId': 1,
+      'attempts': 'ثلاث',
+      'createdAt': 'أمس',
+    });
+
+    expect(restored.id, isEmpty);
+    expect(restored.type, 'x');
+    expect(restored.payload, isEmpty);
+    expect(restored.groupId, isNull);
+    expect(restored.attempts, 0);
+  });
+
   test('copyWith يعدّل ويصفّر الحقول القابلة للتصفير صراحةً', () {
     final task = QueuedTask(
       id: 't-5',

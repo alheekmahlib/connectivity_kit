@@ -34,7 +34,7 @@ class TaskQueueController extends GetxController {
             );
 
   final TaskQueueService _queueService;
-  StreamSubscription<QueueEvent>? _subscription;
+  StreamSubscription<void>? _subscription;
 
   /// عدد المهام المعلّقة في الطابور (تراها Obx).
   final RxInt pendingCount = 0.obs;
@@ -63,14 +63,14 @@ class TaskQueueController extends GetxController {
   void onInit() {
     super.onInit();
     _resync();
-    _subscription = _queueService.events.listen(
+    _subscription = _queueService.changes.listen(
       (_) => _resync(),
       onError: (Object error) =>
           debugPrint('TaskQueueController: خطأ في بث الطابور: $error'),
     );
   }
 
-  /// مزامنة القيم التفاعلية من حالة الخدمة بعد كل حدث أو استدعاء تحكم.
+  /// مزامنة القيم التفاعلية من حالة الخدمة بعد كل تغيّر أو استدعاء تحكم.
   void _resync() {
     pendingCount.value = _queueService.pendingCount;
     failedCount.value = _queueService.failedCount;
